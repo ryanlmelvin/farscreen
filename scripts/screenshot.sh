@@ -16,9 +16,16 @@ xvfb-run --auto-servernum --server-args="-screen 0 1600x1000x24" bash -c '
   out=$1; shift
   target/debug/farscreen "$@" & app=$!
   trap "kill $app 2>/dev/null || true" EXIT
-  # Wait for the window, then for its first frame.
+  # Wait for the window, then for its first frame: until the viewer draws, the
+  # display is one flat colour. A cold start can take several seconds to draw.
   timeout 30 xdotool search --sync --onlyvisible --name "^Farscreen" >/dev/null
-  xdotool sleep 1
-  import -window root "$out"
+  SECONDS=0
+  while [ $SECONDS -lt 30 ]; do
+    import -window root "$out"
+    [ "$(identify -format %k "$out")" -gt 1 ] && exit 0
+    xdotool sleep 0.5
+  done
+  echo "screenshot.sh: the viewer drew nothing in 30 seconds" >&2
+  exit 1
 ' -- "$out" "$@"
 echo "$out"
