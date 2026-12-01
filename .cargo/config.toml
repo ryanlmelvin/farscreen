@@ -1,0 +1,3 @@
+[alias]
+# The Windows executable, cross-compiled from Linux with mingw-w64.
+win = "build --release --target x86_64-pc-windows-gnu -p farscreen"

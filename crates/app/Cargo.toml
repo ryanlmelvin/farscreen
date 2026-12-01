@@ -1,0 +1,12 @@
+[package]
+name = "farscreen"
+description = "A Windows client for macOS Screen Sharing"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+farscreen-rfb = { path = "../rfb" }
+pollster = "1"
+wgpu = "30"
+winit = "0.30"
