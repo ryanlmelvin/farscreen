@@ -22,5 +22,6 @@ fn vertex(@builtin(vertex_index) index: u32) -> Corner {
 
 @fragment
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
-    return textureSample(screen, screen_sampler, corner.uv);
+    // The screen's fourth byte is a spare, not an alpha: the picture is opaque.
+    return vec4<f32>(textureSample(screen, screen_sampler, corner.uv).rgb, 1.0);
 }

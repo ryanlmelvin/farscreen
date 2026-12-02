@@ -9,5 +9,6 @@ publish.workspace = true
 [dependencies]
 farscreen-rfb = { path = "../rfb" }
 pollster = "1"
+rpassword = "7"
 wgpu = "30"
 winit = "0.30"

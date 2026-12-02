@@ -2,13 +2,24 @@
 
 A Windows client for macOS Screen Sharing, modelled on the Mac's built-in one.
 
-Early skeleton: it can ask a server what logins it offers and open a viewer window on
-a test pattern. It cannot connect to a screen yet.
+It logs in with a Mac account's name and password, shows the screen in a window and
+passes the mouse and keyboard through. It is early: it has a console instead of a
+connect window, and the Windows key and the clipboard do not reach the Mac yet.
 
-```sh
-cargo run -p farscreen -- probe my-mac.local   # what the Mac offers before login
-cargo run -p farscreen                         # the viewer window
+On the Mac, turn on Screen Sharing (System Settings, General, Sharing). On Windows:
+
 ```
+farscreen my-mac.local              asks for the account name and password
+farscreen ryan@10.0.0.5             the name given, the password asked for
+farscreen check ryan@10.0.0.5       log in and report, without opening a window
+farscreen probe my-mac.local        what the Mac offers before login
+```
+
+Run with no arguments (or double-click it) and it asks for the Mac too. Alt is the
+Mac's Option key; `--alt-is-command` makes it Command instead.
+
+The login encrypts the password in transit but does not prove the Mac is the one you
+meant, and the screen itself is not encrypted: use it on a network you trust.
 
 `AGENTS.md` has the commands and the layout.
 

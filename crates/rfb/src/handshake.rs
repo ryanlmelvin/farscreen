@@ -7,6 +7,8 @@
 use std::fmt;
 use std::io::{self, Read, Write};
 
+use crate::wire::{invalid, read_bytes, read_text, read_u8, read_u32};
+
 /// A protocol version, on the wire as the twelve bytes `RFB xxx.yyy\n`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ProtocolVersion {
@@ -104,16 +106,22 @@ pub struct Offer {
 /// than 3.8, as most VNC clients do. A Mac may offer a different list to a client
 /// that answers with Apple's own 3.889, which is why the caller can choose.
 pub fn probe<S: Read + Write>(mut stream: S, client: Option<ProtocolVersion>) -> io::Result<Offer> {
+    open(&mut stream, client)
+}
+
+/// The same handshake on a stream the caller keeps: it is left where the client
+/// names the security type it has chosen.
+pub(crate) fn open<S: Read + Write>(
+    stream: &mut S,
+    client: Option<ProtocolVersion>,
+) -> io::Result<Offer> {
     let mut banner = [0u8; 12];
     stream.read_exact(&mut banner)?;
     let server = ProtocolVersion::parse(&banner).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "not an RFB server: it opened with {:?}",
-                String::from_utf8_lossy(&banner)
-            ),
-        )
+        invalid(format!(
+            "not an RFB server: it opened with {:?}",
+            String::from_utf8_lossy(&banner)
+        ))
     })?;
     let client = client.unwrap_or(match server {
         v if v >= ProtocolVersion::V3_8 => ProtocolVersion::V3_8,
@@ -126,21 +134,20 @@ pub fn probe<S: Read + Write>(mut stream: S, client: Option<ProtocolVersion>) ->
     let security = if client >= ProtocolVersion::V3_7 {
         // 3.7 and later: a count, then that many one-byte types. A count of zero
         // is a refusal, and a reason follows.
-        match read_u8(&mut stream)? {
-            0 => Err(read_reason(&mut stream)?),
-            count => {
-                let mut types = vec![0u8; usize::from(count)];
-                stream.read_exact(&mut types)?;
-                Ok(types.into_iter().map(SecurityType).collect())
-            }
+        match read_u8(stream)? {
+            0 => Err(read_reason(stream)?),
+            count => Ok(read_bytes(stream, usize::from(count))?
+                .into_iter()
+                .map(SecurityType)
+                .collect()),
         }
     } else {
         // 3.3: the server picks the one type itself; zero is a refusal.
-        match read_u32(&mut stream)? {
-            0 => Err(read_reason(&mut stream)?),
-            n => Ok(vec![SecurityType(u8::try_from(n).map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "security type out of range")
-            })?)]),
+        match read_u32(stream)? {
+            0 => Err(read_reason(stream)?),
+            n => Ok(vec![SecurityType(
+                u8::try_from(n).map_err(|_| invalid("security type out of range"))?,
+            )]),
         }
     };
     Ok(Offer {
@@ -150,24 +157,9 @@ pub fn probe<S: Read + Write>(mut stream: S, client: Option<ProtocolVersion>) ->
     })
 }
 
-fn read_u8(stream: &mut impl Read) -> io::Result<u8> {
-    let mut b = [0u8; 1];
-    stream.read_exact(&mut b)?;
-    Ok(b[0])
-}
-
-fn read_u32(stream: &mut impl Read) -> io::Result<u32> {
-    let mut b = [0u8; 4];
-    stream.read_exact(&mut b)?;
-    Ok(u32::from_be_bytes(b))
-}
-
-fn read_reason(stream: &mut impl Read) -> io::Result<String> {
-    // A hostile server could claim a 4 GB reason; no real one is longer than a line.
-    let len = read_u32(stream)?.min(4096) as usize;
-    let mut text = vec![0u8; len];
-    stream.read_exact(&mut text)?;
-    Ok(String::from_utf8_lossy(&text).into_owned())
+/// The text a server sends with a refusal. No real one is longer than a line.
+pub(crate) fn read_reason(stream: &mut impl Read) -> io::Result<String> {
+    Ok(String::from_utf8_lossy(&read_text(stream, 4096)?).into_owned())
 }
 
 #[cfg(test)]

@@ -21,11 +21,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
-      # Xvnc: the real server the handshake tests connect to.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tigervnc-standalone-server
+      # Xvnc, xdotool and ImageMagick: the real server the session tests connect
+      # to, and what they check it with. wayvnc and sway: the independent server
+      # the Mac's account login is tried against. Xvfb and Mesa's software Vulkan:
+      # a display for the viewer.
+      - run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          tigervnc-standalone-server xdotool imagemagick wayvnc sway
+          xvfb xauth mesa-vulkan-drivers libxkbcommon-x11-0
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - run: scripts/login-against-neatvnc.sh
 
   windows:
     runs-on: windows-latest
