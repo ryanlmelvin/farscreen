@@ -7,13 +7,26 @@ Screen Sharing app: connect to a Mac, sign in with a macOS account, and see and 
 its screen the way the Mac client does. Rust, one native executable.
 
 Today it logs in with a macOS account (security type 30), shows the screen live in a
-window scaled to fit, and passes the mouse and keyboard through. All of that works
-against the servers that run here (see "Where things can be run"); none of it had met a
-real Mac when it was written. Still to come, roughly in the order they matter: the
-Mac's own cursor shape, the Windows key and system shortcuts (they need a keyboard
-hook), the shared clipboard, a connect window instead of the console, sharper scaling,
-and Apple's newer logins (types 33 and 35, which the Mac offers and no open client is
-known to speak).
+window scaled to fit, and passes the mouse and keyboard through, taking the Windows key
+and the shortcuts under Command from Windows on the way. Still to come, roughly in the
+order they matter: the Mac's own cursor shape, the shared clipboard, a connect window
+instead of the console, sharper scaling, and Apple's newer logins (types 33 and 35,
+which the Mac offers and no open client is known to speak).
+
+## What a real Mac has shown
+
+Reported by the owner from their own Mac; everything else in the code about a Mac is
+from open implementations or still a guess, and says so where it is.
+
+- 2026-12-02: the Mac announces RFB 3.889 and offers security types 30, 33 and 35, the
+  same list whether the client answers 3.8 or 3.889. It does not offer type 2.
+- 2026-12-02: the type 30 login works, 375 ms after connecting. ServerInit gave a
+  1920 by 1080 screen whose own format is 32 bits, depth 24, little-endian, red at
+  bit 16. The session, the picture and the controls were "all good".
+- 2026-12-02: a key sent as Alt_L acted as Command. The key was pressed on a Mac
+  keyboard through a remote desktop into Windows, and whether `--alt-is-command` was
+  given was not recorded; the reading taken is that it was not. Option's keysym
+  (Meta) and the keyboard hook have not been confirmed by anyone.
 
 ## Commands
 
@@ -22,6 +35,8 @@ cargo build --workspace
 cargo test --workspace                       # includes sessions against a real Xvnc (Linux)
 cargo test -p farscreen-rfb handshake        # one module's tests
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+                                             # the same for the Windows-only code
 cargo fmt --all
 cargo run -p farscreen -- [USER@]HOST[:PORT]        # connect: the viewer (needs a display)
 cargo run -p farscreen -- check [USER@]HOST[:PORT]  # log in, take one screen, report; no window
@@ -35,7 +50,9 @@ cargo win                                    # Windows .exe, cross-compiled:
 
 `FARSCREEN_USER` and `FARSCREEN_PASSWORD` stand in for the prompts, so a script can log
 in. `--only zrle|hextile|raw` asks for one encoding alone, `--verbose` logs every
-update, and `--alt-is-command` trades Alt and the Windows key.
+update and each modifier key as it is sent (never what is typed), `--alt-is-command`
+trades Alt and the Windows key, and `--no-key-capture` leaves the Windows key to
+Windows.
 
 To watch a session here, start a server and point the viewer at it:
 
@@ -45,8 +62,8 @@ scripts/screenshot.sh out.png 127.0.0.1:5905
 ```
 
 CI (`.github/workflows/ci.yml`) runs fmt, clippy, the tests and the neatvnc login on
-Linux, and the tests and a release build on Windows, where it uploads `farscreen.exe`
-as an artifact.
+Linux, and clippy, the tests and a release build on Windows, where it uploads
+`farscreen.exe` as an artifact.
 
 ## Where things can be run
 
@@ -55,9 +72,12 @@ as an artifact.
   backend draws nothing there, so leave `WGPU_BACKEND` unset or `vulkan`. Look at what a
   change draws with `scripts/screenshot.sh`; drive the window with `xdotool`.
 - **Windows.** Nothing here runs a Windows program. `cargo win` proves `cfg(windows)`
-  code compiles and yields a quick `.exe`; the CI's MSVC build on a Windows runner is
-  the one to hand to a person. Behaviour that only exists on Windows (keyboard hooks,
-  the clipboard, DPI, Direct3D) is confirmed by a person running that build.
+  code compiles and yields a quick `.exe`, and clippy with `--target
+  x86_64-pc-windows-gnu` lints it; the CI's MSVC build on a Windows runner is the one
+  to hand to a person. Behaviour that only exists on Windows (the keyboard hook, the
+  clipboard, DPI, Direct3D) is confirmed by a person running that build. So keep the
+  Windows-only code thin: put the deciding where Linux can test it, as `capture.rs`
+  does for `winkeys.rs`.
 - **A Mac.** There is none in the cloud. Two servers stand in for parts of one:
   - `Xvnc` (TigerVNC) for standard RFB: the session, the encodings, the pointer and
     the keys. `crates/rfb/tests/xvnc.rs` starts one per test.
@@ -95,7 +115,12 @@ as an artifact.
   - `viewer.rs` is the winit window and the wgpu renderer: the screen is one texture,
     the dirty rectangles are uploaded on each redraw, and it is drawn scaled to fit
     (`fit`), shader in `screen.wgsl`. It also turns mouse and key events into pointer
-    and key messages (`keys.rs` maps keys to X11 keysyms).
+    and key messages (`keys.rs` maps keys to X11 keysyms, and holds which keysyms a
+    Mac takes for Command and Option).
+  - `capture.rs` decides which keys the viewer takes from Windows before Windows acts
+    on them (the Windows key always; Tab, Esc and Space under Alt when Alt is
+    Command). `winkeys.rs`, Windows only, is the low-level keyboard hook that asks
+    it, queues what was taken and wakes the window to send it on.
 
 ## Conventions
 

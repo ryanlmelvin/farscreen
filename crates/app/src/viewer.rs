@@ -11,16 +11,43 @@ use farscreen_rfb::{Rect, button};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
+use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy, OwnedDisplayHandle};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 
 use crate::keys::{self, Layout};
 use crate::remote::{Remote, Screen, SharedScreen};
 
-/// Sent to the window's thread when the shared screen has something new.
+/// Sent to the window's thread from outside it.
 #[derive(Debug)]
-pub struct Wake;
+pub enum Wake {
+    /// The shared screen has something new.
+    Screen,
+    /// The keyboard hook has taken keys for the viewer to collect.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Keys,
+}
+
+/// How the viewer treats the keyboard.
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    pub layout: Layout,
+    /// Take the Windows key and the shortcuts under Command from Windows while
+    /// the viewer has the focus.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub capture_keys: bool,
+    /// Log the modifier keys as they go to the Mac.
+    pub verbose: bool,
+}
+
+/// A key held down, by who reported it: the window in the ordinary way, or the
+/// keyboard hook, by Windows' code for the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Source {
+    Window(PhysicalKey),
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Hook(u32),
+}
 
 /// A screen with no session behind it: a grid with a one-pixel checker in the
 /// middle and colour bars along the bottom. Scaling that blurs or drops lines
@@ -102,13 +129,16 @@ pub fn run(
     screen: SharedScreen,
     remote: Option<Remote>,
     title: String,
-    layout: Layout,
+    settings: Settings,
 ) -> Result<(), String> {
     let mut app = App {
         screen,
         remote,
         title,
-        layout,
+        settings,
+        proxy: event_loop.create_proxy(),
+        #[cfg(windows)]
+        hook: None,
         gfx: None,
         error: None,
         cursor: None,
@@ -127,7 +157,12 @@ struct App {
     screen: SharedScreen,
     remote: Option<Remote>,
     title: String,
-    layout: Layout,
+    settings: Settings,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    proxy: EventLoopProxy<Wake>,
+    /// The keyboard hook, while keys are being taken from Windows.
+    #[cfg(windows)]
+    hook: Option<crate::winkeys::Hook>,
     gfx: Option<Gfx>,
     error: Option<String>,
     /// Where the pointer is on the remote screen, once it has entered the window.
@@ -136,7 +171,7 @@ struct App {
     buttons: u8,
     /// The keys held and the keysym each went down as, so each comes up as the
     /// same one whatever the modifiers have done since.
-    held: HashMap<PhysicalKey, u32>,
+    held: HashMap<Source, u32>,
     /// Scrolling not yet amounting to a whole step, across and down.
     wheel: (f32, f32),
     /// The window already shows that the session ended.
@@ -163,19 +198,97 @@ impl App {
         }
     }
 
+    /// With `--verbose`, says which modifier went down or came up. Only
+    /// modifiers: what is typed is nobody's business but the Mac's.
+    fn log_modifier(&self, down: bool, keysym: u32) {
+        if self.settings.verbose
+            && let Some(name) = keys::modifier_name(keysym)
+        {
+            let way = if down { "down" } else { "up" };
+            eprintln!("{name} {way} (keysym {keysym:#06x})");
+        }
+    }
+
+    fn key_down(&mut self, source: Source, keysym: u32) {
+        let Some(remote) = &self.remote else { return };
+        match self.held.insert(source, keysym) {
+            // Held and repeating.
+            Some(was) if was == keysym => {}
+            // A key that repeats as something else (Shift went down
+            // meanwhile) first comes up as what it was.
+            Some(was) => {
+                remote.key(false, was);
+                self.log_modifier(false, was);
+                self.log_modifier(true, keysym);
+            }
+            None => self.log_modifier(true, keysym),
+        }
+        remote.key(true, keysym);
+    }
+
+    fn key_up(&mut self, source: Source) {
+        if let (Some(remote), Some(keysym)) = (&self.remote, self.held.remove(&source)) {
+            remote.key(false, keysym);
+            self.log_modifier(false, keysym);
+        }
+    }
+
     /// Lets go of everything, so nothing stays down on the Mac when this
     /// window stops hearing about the keyboard.
     fn release_all(&mut self) {
-        if let Some(remote) = &self.remote {
-            for (_, keysym) in self.held.drain() {
-                remote.key(false, keysym);
-            }
+        let held: Vec<Source> = self.held.keys().copied().collect();
+        for source in held {
+            self.key_up(source);
         }
+        #[cfg(windows)]
+        crate::winkeys::clear();
         if self.buttons != 0 {
             self.buttons = 0;
             self.send_pointer();
         }
     }
+
+    /// Starts taking from Windows the keys it would keep for itself.
+    #[cfg(windows)]
+    fn capture_keys(&mut self) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if self.remote.is_none() || !self.settings.capture_keys {
+            return;
+        }
+        let Some(gfx) = &self.gfx else { return };
+        let window = match gfx.window.window_handle().map(|handle| handle.as_raw()) {
+            Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
+            _ => return,
+        };
+        let proxy = self.proxy.clone();
+        let installed = crate::winkeys::install(window, self.settings.layout, move || {
+            // The window closing first is no failure.
+            let _ = proxy.send_event(Wake::Keys);
+        });
+        match installed {
+            Ok(hook) => self.hook = Some(hook),
+            Err(e) => eprintln!("the Windows key and its shortcuts stay with Windows: {e}"),
+        }
+    }
+
+    /// Only Windows keeps keys from its programs.
+    #[cfg(not(windows))]
+    fn capture_keys(&mut self) {}
+
+    /// Sends on the keys the hook took.
+    #[cfg(windows)]
+    fn collect_taken_keys(&mut self) {
+        for (vk, down) in crate::winkeys::collect() {
+            if !down {
+                self.key_up(Source::Hook(vk));
+            } else if let Some(keysym) = crate::capture::keysym_for(vk, self.settings.layout) {
+                self.key_down(Source::Hook(vk), keysym);
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn collect_taken_keys(&mut self) {}
 }
 
 impl ApplicationHandler<Wake> for App {
@@ -203,14 +316,22 @@ impl ApplicationHandler<Wake> for App {
                 })
         };
         match made {
-            Ok(gfx) => self.gfx = Some(gfx),
+            Ok(gfx) => {
+                self.gfx = Some(gfx);
+                self.capture_keys();
+            }
             Err(e) => self.fail(event_loop, e),
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, _: Wake) {
-        if let Some(gfx) = &self.gfx {
-            gfx.window.request_redraw();
+    fn user_event(&mut self, _: &ActiveEventLoop, wake: Wake) {
+        match wake {
+            Wake::Screen => {
+                if let Some(gfx) = &self.gfx {
+                    gfx.window.request_redraw();
+                }
+            }
+            Wake::Keys => self.collect_taken_keys(),
         }
     }
 
@@ -229,6 +350,12 @@ impl ApplicationHandler<Wake> for App {
                         self.ended = true;
                         gfx.window
                             .set_title(&format!("{} (disconnected)", self.title));
+                        // Nobody is listening for keys any more: Windows
+                        // gets its own back.
+                        #[cfg(windows)]
+                        {
+                            self.hook = None;
+                        }
                     }
                     gfx.sync(&mut screen)
                 };
@@ -283,28 +410,17 @@ impl ApplicationHandler<Wake> for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                let Some(remote) = &self.remote else { return };
+                let source = Source::Window(event.physical_key);
                 match event.state {
                     ElementState::Pressed => {
-                        let Some(keysym) =
-                            keys::keysym(&event.logical_key, event.location, self.layout)
-                        else {
-                            return;
-                        };
-                        // A key that repeats as something else (Shift went
-                        // down meanwhile) first comes up as what it was.
-                        if let Some(was) = self.held.insert(event.physical_key, keysym)
-                            && was != keysym
+                        let layout = self.settings.layout;
+                        if let Some(keysym) =
+                            keys::keysym(&event.logical_key, event.location, layout)
                         {
-                            remote.key(false, was);
-                        }
-                        remote.key(true, keysym);
-                    }
-                    ElementState::Released => {
-                        if let Some(keysym) = self.held.remove(&event.physical_key) {
-                            remote.key(false, keysym);
+                            self.key_down(source, keysym);
                         }
                     }
+                    ElementState::Released => self.key_up(source),
                 }
             }
             WindowEvent::Focused(false) => self.release_all(),

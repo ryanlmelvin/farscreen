@@ -3,9 +3,12 @@
 
 //! Farscreen: a Windows client for macOS Screen Sharing.
 
+mod capture;
 mod keys;
 mod remote;
 mod viewer;
+#[cfg(windows)]
+mod winkeys;
 
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
@@ -29,9 +32,14 @@ usage: farscreen [OPTIONS] [[USER@]HOST[:PORT]]   see and control a Mac's screen
 With no Mac named, Farscreen asks for one. It asks for the account's name and
 password too, unless FARSCREEN_USER and FARSCREEN_PASSWORD hold them.
 
+The Windows key is the Mac's Command key and Alt is its Option key. While the
+viewer has the focus, the Windows key and what is pressed with it go to the Mac
+and not to Windows.
+
 options:
-  --alt-is-command   Alt acts as Command and the Windows key as Option
-                     (otherwise the Windows key is Command and Alt is Option)
+  --alt-is-command   Alt acts as Command and the Windows key as Option. Alt+Tab,
+                     Alt+Esc and Alt+Space then go to the Mac as well.
+  --no-key-capture   leave the Windows key and its shortcuts to Windows
   --only ENCODING    ask for the screen in one encoding alone: zrle, hextile or
                      raw. For telling a fault in one decoder from anything else.
   --verbose          log every screen update";
@@ -39,6 +47,7 @@ options:
 fn main() -> ExitCode {
     let mut options = Options {
         layout: Layout::default(),
+        capture_keys: true,
         verbose: false,
         encodings: vec![
             encoding::ZRLE,
@@ -53,6 +62,7 @@ fn main() -> ExitCode {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--alt-is-command" => options.layout.alt_is_command = true,
+            "--no-key-capture" => options.capture_keys = false,
             "--verbose" => options.verbose = true,
             "--only" => {
                 let only = match args.next().as_deref() {
@@ -77,7 +87,7 @@ fn main() -> ExitCode {
             println!("farscreen {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        ["--test-pattern"] => test_pattern(options.layout),
+        ["--test-pattern"] => test_pattern(&options),
         ["probe", target] => probe_server(target),
         ["check", target] => connect(target, &options, false),
         [target] if !target.starts_with('-') => connect(target, &options, true),
@@ -114,6 +124,8 @@ fn main() -> ExitCode {
 /// What the command line chose.
 struct Options {
     layout: Layout,
+    /// Take the Windows key and the shortcuts under Command from Windows.
+    capture_keys: bool,
     verbose: bool,
     /// The encodings to ask the server for, the preferred one first.
     encodings: Vec<i32>,
@@ -144,14 +156,24 @@ fn address(host: &str) -> String {
     }
 }
 
-fn test_pattern(layout: Layout) -> Result<(), String> {
+impl Options {
+    fn viewer(&self) -> viewer::Settings {
+        viewer::Settings {
+            layout: self.layout,
+            capture_keys: self.capture_keys,
+            verbose: self.verbose,
+        }
+    }
+}
+
+fn test_pattern(options: &Options) -> Result<(), String> {
     let screen = Arc::new(Mutex::new(viewer::test_pattern(1728, 1117)));
     viewer::run(
         viewer::event_loop()?,
         screen,
         None,
         "Farscreen".into(),
-        layout,
+        options.viewer(),
     )
 }
 
@@ -202,7 +224,7 @@ fn connect(target: &str, options: &Options, window: bool) -> Result<(), String> 
     let proxy = event_loop.create_proxy();
     let remote = remote::open(&address, &login, options, move || {
         // The window closing first is no failure.
-        let _ = proxy.send_event(viewer::Wake);
+        let _ = proxy.send_event(viewer::Wake::Screen);
     })?;
     let title = if remote.name.is_empty() {
         host.to_string()
@@ -210,7 +232,7 @@ fn connect(target: &str, options: &Options, window: bool) -> Result<(), String> 
         remote.name.clone()
     };
     let screen = remote.screen.clone();
-    viewer::run(event_loop, screen, Some(remote), title, options.layout)
+    viewer::run(event_loop, screen, Some(remote), title, options.viewer())
 }
 
 /// Connects twice, answering once as an ordinary VNC client and once with the

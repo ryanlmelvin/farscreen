@@ -6,6 +6,18 @@
 use farscreen_rfb::keysym;
 use winit::keyboard::{Key, KeyLocation, NamedKey};
 
+/// The keysyms a Mac takes for its Command key, left and right: Alt.
+///
+/// Reported from a real Mac on 2026-12-02: a key sent as Alt_L acted as Command
+/// (macOS Screen Sharing announcing RFB 3.889). It is also the convention of the
+/// open macOS server in LibVNCServer 0.9.14, `examples/mac.c`, descended from
+/// OSXvnc, whose key table sends Alt to Command and Meta to Option.
+pub const COMMAND: [u32; 2] = [keysym::ALT_L, keysym::ALT_R];
+
+/// The keysyms for the Mac's Option key: Meta, by that same table. No real Mac
+/// has confirmed this half yet.
+pub const OPTION: [u32; 2] = [keysym::META_L, keysym::META_R];
+
 /// Which of this keyboard's keys stand for the Mac's Command and Option.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Layout {
@@ -14,16 +26,34 @@ pub struct Layout {
     pub alt_is_command: bool,
 }
 
+impl Layout {
+    /// What the Alt key is sent as.
+    pub fn alt(self, right: bool) -> u32 {
+        (if self.alt_is_command { COMMAND } else { OPTION })[usize::from(right)]
+    }
+
+    /// What the Windows key is sent as.
+    pub fn windows(self, right: bool) -> u32 {
+        (if self.alt_is_command { OPTION } else { COMMAND })[usize::from(right)]
+    }
+}
+
+/// A modifier's name on the Mac, for the log. Only modifiers are ever named
+/// there: what is typed stays out of it.
+pub fn modifier_name(keysym: u32) -> Option<&'static str> {
+    Some(match keysym {
+        keysym::SHIFT_L | keysym::SHIFT_R => "Shift",
+        keysym::CONTROL_L | keysym::CONTROL_R => "Control",
+        keysym::ALT_L | keysym::ALT_R => "Command",
+        keysym::META_L | keysym::META_R => "Option",
+        _ => return None,
+    })
+}
+
 /// The keysym for a key, or `None` for one with no meaning to send.
-///
-/// Which keysyms a Mac takes for Command and Option is not written down
-/// anywhere this project can cite. This sends Super for Command and Alt for
-/// Option, and it has not yet met a real Mac.
 pub fn keysym(key: &Key, location: KeyLocation, layout: Layout) -> Option<u32> {
     let right = location == KeyLocation::Right;
     let side = |left: u32, right_hand: u32| if right { right_hand } else { left };
-    let command = side(keysym::SUPER_L, keysym::SUPER_R);
-    let option = side(keysym::ALT_L, keysym::ALT_R);
     let named = match key {
         Key::Character(text) => {
             let mut chars = text.chars();
@@ -53,10 +83,8 @@ pub fn keysym(key: &Key, location: KeyLocation, layout: Layout) -> Option<u32> {
         NamedKey::ArrowDown => keysym::DOWN,
         NamedKey::Shift => side(keysym::SHIFT_L, keysym::SHIFT_R),
         NamedKey::Control => side(keysym::CONTROL_L, keysym::CONTROL_R),
-        NamedKey::Alt if layout.alt_is_command => command,
-        NamedKey::Alt => option,
-        NamedKey::Super | NamedKey::Meta if layout.alt_is_command => option,
-        NamedKey::Super | NamedKey::Meta => command,
+        NamedKey::Alt => layout.alt(right),
+        NamedKey::Super | NamedKey::Meta => layout.windows(right),
         NamedKey::CapsLock => keysym::CAPS_LOCK,
         NamedKey::NumLock => keysym::NUM_LOCK,
         NamedKey::ScrollLock => keysym::SCROLL_LOCK,
@@ -115,15 +143,31 @@ mod tests {
     }
 
     #[test]
-    fn alt_and_the_windows_key_trade_places_on_request() {
+    fn the_windows_key_is_command_and_alt_is_option() {
         let (left, right) = (KeyLocation::Left, KeyLocation::Right);
         let plain = Layout::default();
-        assert_eq!(named(NamedKey::Alt, left, plain), Some(keysym::ALT_L));
-        assert_eq!(named(NamedKey::Super, right, plain), Some(keysym::SUPER_R));
+        // A Mac takes Alt for Command and Meta for Option.
+        assert_eq!(named(NamedKey::Super, left, plain), Some(keysym::ALT_L));
+        assert_eq!(named(NamedKey::Super, right, plain), Some(keysym::ALT_R));
+        assert_eq!(named(NamedKey::Alt, left, plain), Some(keysym::META_L));
+        assert_eq!(named(NamedKey::Alt, right, plain), Some(keysym::META_R));
+    }
+
+    #[test]
+    fn alt_and_the_windows_key_trade_places_on_request() {
+        let left = KeyLocation::Left;
         let swapped = Layout {
             alt_is_command: true,
         };
-        assert_eq!(named(NamedKey::Alt, left, swapped), Some(keysym::SUPER_L));
-        assert_eq!(named(NamedKey::Super, left, swapped), Some(keysym::ALT_L));
+        assert_eq!(named(NamedKey::Alt, left, swapped), Some(keysym::ALT_L));
+        assert_eq!(named(NamedKey::Super, left, swapped), Some(keysym::META_L));
+    }
+
+    #[test]
+    fn only_modifiers_have_names_for_the_log() {
+        assert_eq!(modifier_name(keysym::ALT_R), Some("Command"));
+        assert_eq!(modifier_name(keysym::META_L), Some("Option"));
+        assert_eq!(modifier_name(0x61), None);
+        assert_eq!(modifier_name(keysym::RETURN), None);
     }
 }

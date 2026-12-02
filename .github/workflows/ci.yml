@@ -43,6 +43,8 @@ jobs:
       # The toolchain rust-toolchain.toml names.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      # The Windows-only code is linted and tested nowhere else.
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p farscreen
       - run: target/release/farscreen.exe --version
