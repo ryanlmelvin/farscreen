@@ -1,0 +1,7 @@
+# One toolchain for cloud sessions, CI and anyone building by hand, so the
+# compiler and the lints are the same everywhere. rustup installs it the first
+# time cargo runs here. Move it forward on purpose, with the lint fixes it asks for.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-gnu"]

@@ -37,7 +37,7 @@ pub fn test_pattern(width: u16, height: u16) -> Screen {
     ];
     let mut screen = Screen::new(width, height);
     let (w, h) = (u32::from(width), u32::from(height));
-    for (i, pixel) in screen.pixels.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in screen.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i as u32 % w, i as u32 / w);
         let centre = x.abs_diff(w / 2) < 96 && y.abs_diff(h / 2) < 96;
         let rgb = if y >= h - h / 8 {
@@ -49,7 +49,7 @@ pub fn test_pattern(width: u16, height: u16) -> Screen {
         } else {
             [24, 28, (36 + y * 40 / h) as u8]
         };
-        pixel.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+        *pixel = [rgb[0], rgb[1], rgb[2], 255];
     }
     screen
 }

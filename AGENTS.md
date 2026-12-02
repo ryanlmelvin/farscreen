@@ -107,5 +107,8 @@ as an artifact.
 - The project is GPL-3.0-only. New source files get the copyright line and the
   `SPDX-License-Identifier: GPL-3.0-only` header; a new dependency's licence must be
   one GPLv3 can take in (MIT, Apache-2.0, BSD, Zlib and the like are).
+- `rust-toolchain.toml` pins one Rust for cloud sessions and CI, so a lint cannot pass
+  here and fail there. rustup installs it the first time cargo runs in the repo
+  (`rustup toolchain install` does it by hand). Move it forward deliberately.
 - wgpu's API changes between major versions: read the version in `Cargo.lock`'s source
   under `~/.cargo/registry` rather than trusting memory.

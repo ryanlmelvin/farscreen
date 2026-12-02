@@ -118,12 +118,13 @@ impl Challenge {
         let cipher = Aes128::new(&key);
 
         let mut credentials = *filler;
-        for (field, text) in credentials.chunks_exact_mut(64).zip([username, password]) {
+        let (fields, _) = credentials.as_chunks_mut::<64>();
+        for (field, text) in fields.iter_mut().zip([username, password]) {
             field[..text.len()].copy_from_slice(text.as_bytes());
             field[text.len()] = 0;
         }
-        for block in credentials.chunks_exact_mut(16) {
-            cipher.encrypt_block(block.try_into().expect("a 16-byte block"));
+        for block in credentials.as_chunks_mut::<16>().0 {
+            cipher.encrypt_block(block.into());
         }
 
         Ok(Response {
@@ -158,8 +159,8 @@ pub(crate) mod tests {
             .modpow(&BigUint::from_bytes_be(server_private), &prime_n);
         let cipher = Aes128::new(&Md5::digest(left_pad(&shared, prime.len())));
         let mut plain = response.credentials;
-        for block in plain.chunks_exact_mut(16) {
-            cipher.decrypt_block(block.try_into().unwrap());
+        for block in plain.as_chunks_mut::<16>().0 {
+            cipher.decrypt_block(block.into());
         }
         let field = |bytes: &[u8]| {
             let end = bytes.iter().position(|&b| b == 0).unwrap();
@@ -177,8 +178,9 @@ pub(crate) mod tests {
 
     pub(crate) fn hex(text: &str) -> Vec<u8> {
         let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
-        digits
-            .chunks_exact(2)
+        let (pairs, _) = digits.as_chunks::<2>();
+        pairs
+            .iter()
             .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
             .collect()
     }

@@ -162,7 +162,8 @@ fn decode_tile(
             for y in rows {
                 let source = data.take(width * 3)?;
                 let row = fb.row_mut(tile.x, y, tile.width);
-                for (pixel, colour) in row.chunks_exact_mut(4).zip(source.chunks_exact(3)) {
+                let (pixels, _) = row.as_chunks_mut::<4>();
+                for (pixel, colour) in pixels.iter_mut().zip(source.as_chunks::<3>().0) {
                     pixel[..3].copy_from_slice(colour);
                 }
             }
@@ -181,13 +182,13 @@ fn decode_tile(
             for y in rows {
                 let packed = data.take((width * bits).div_ceil(8))?;
                 let row = fb.row_mut(tile.x, y, tile.width);
-                for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+                for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                     let bit = x * bits;
                     let index = (packed[bit / 8] >> (8 - bits - bit % 8)) & ((1 << bits) - 1);
                     let colour = palette
                         .get(usize::from(index))
                         .ok_or_else(|| invalid("a ZRLE pixel outside its palette"))?;
-                    pixel.copy_from_slice(colour);
+                    *pixel = *colour;
                 }
             }
         }
@@ -261,10 +262,8 @@ mod tests {
     }
 
     fn colours(fb: &Framebuffer) -> Vec<[u8; 3]> {
-        fb.pixels()
-            .chunks_exact(4)
-            .map(|p| [p[0], p[1], p[2]])
-            .collect()
+        let (pixels, _) = fb.pixels().as_chunks::<4>();
+        pixels.iter().map(|p| [p[0], p[1], p[2]]).collect()
     }
 
     #[test]

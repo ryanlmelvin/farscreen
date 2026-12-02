@@ -84,8 +84,8 @@ impl Framebuffer {
 
     pub(crate) fn fill(&mut self, rect: Rect, colour: [u8; 4]) {
         for y in rect.y..rect.y + rect.height {
-            for pixel in self.row_mut(rect.x, y, rect.width).chunks_exact_mut(4) {
-                pixel.copy_from_slice(&colour);
+            for pixel in self.row_mut(rect.x, y, rect.width).as_chunks_mut::<4>().0 {
+                *pixel = colour;
             }
         }
     }
@@ -113,8 +113,8 @@ mod tests {
 
     fn numbered(width: u16, height: u16) -> Framebuffer {
         let mut fb = Framebuffer::new(width, height).unwrap();
-        for (i, pixel) in fb.pixels.chunks_exact_mut(4).enumerate() {
-            pixel.copy_from_slice(&[i as u8, (i >> 8) as u8, 0, 0]);
+        for (i, pixel) in fb.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *pixel = [i as u8, (i >> 8) as u8, 0, 0];
         }
         fb
     }

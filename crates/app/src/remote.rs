@@ -216,12 +216,8 @@ pub fn check(address: &str, login: &Login<'_>, options: &crate::Options) -> Resu
         .iter()
         .map(|(e, n)| format!("{n} in {}", encoding::name(*e)))
         .collect();
-    let blank = begun
-        .receiver
-        .framebuffer()
-        .pixels()
-        .chunks_exact(4)
-        .all(|p| p[..3] == [0, 0, 0]);
+    let (pixels, _) = begun.receiver.framebuffer().pixels().as_chunks::<4>();
+    let blank = pixels.iter().all(|p| p[..3] == [0, 0, 0]);
     println!(
         "received the whole screen in {} ms: rectangles: {}{}",
         started.elapsed().as_millis(),

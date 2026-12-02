@@ -173,12 +173,8 @@ fn fetch_screen(server: &Xvnc, preferred: i32) -> (Vec<u8>, Vec<i32>) {
             }
         }
     }
-    let rgb = receiver
-        .framebuffer()
-        .pixels()
-        .chunks_exact(4)
-        .flat_map(|p| [p[0], p[1], p[2]])
-        .collect();
+    let (pixels, _) = receiver.framebuffer().pixels().as_chunks::<4>();
+    let rgb = pixels.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
     (rgb, encodings)
 }
 
