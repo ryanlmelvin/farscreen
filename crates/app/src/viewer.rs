@@ -1,3 +1,6 @@
+// Farscreen — Copyright (C) 2026 Ryan L. Melvin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The viewer window: the remote screen as one GPU texture, drawn scaled to fit.
 //!
 //! There is no connection behind it yet, so it shows a test pattern the size of

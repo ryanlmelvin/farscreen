@@ -1,3 +1,6 @@
+// Farscreen — Copyright (C) 2026 Ryan L. Melvin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The opening of an RFB session: the two sides trade protocol versions, then
 //! the server lists the security types it will accept.
 

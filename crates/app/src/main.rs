@@ -1,3 +1,6 @@
+// Farscreen — Copyright (C) 2026 Ryan L. Melvin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Farscreen: a Windows client for macOS Screen Sharing.
 
 mod viewer;

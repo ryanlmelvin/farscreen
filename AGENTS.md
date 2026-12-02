@@ -60,5 +60,8 @@ and a release build on Windows, where it uploads `farscreen.exe` as an artifact.
   settled.
 - Pure-Rust dependencies only, so the Windows cross-compile needs no C toolchain
   beyond the linker.
+- The project is GPL-3.0-only. New source files get the copyright line and the
+  `SPDX-License-Identifier: GPL-3.0-only` header; a new dependency's licence must be
+  one GPLv3 can take in (MIT, Apache-2.0, BSD, Zlib and the like are).
 - wgpu's API changes between major versions: read the version in `Cargo.lock`'s source
   under `~/.cargo/registry` rather than trusting memory.

@@ -1,3 +1,5 @@
+// Farscreen — Copyright (C) 2026 Ryan L. Melvin
+// SPDX-License-Identifier: GPL-3.0-only
 // Draws the remote screen across the whole viewport. One triangle that
 // overhangs the viewport covers it without a seam down the diagonal.
 

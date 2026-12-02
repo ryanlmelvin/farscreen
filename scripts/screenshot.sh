@@ -1,4 +1,6 @@
 #!/bin/bash
+# Farscreen — Copyright (C) 2026 Ryan L. Melvin
+# SPDX-License-Identifier: GPL-3.0-only
 # Runs the viewer on a virtual display and saves a picture of that display.
 #
 #   scripts/screenshot.sh [out.png] [arguments for farscreen...]

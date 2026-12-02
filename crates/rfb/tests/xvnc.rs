@@ -1,3 +1,6 @@
+// Farscreen — Copyright (C) 2026 Ryan L. Melvin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The handshake against a real VNC server: TigerVNC's `Xvnc`, started for the test.
 //!
 //! Linux only. `Xvnc` must be installed (`tigervnc-standalone-server`).

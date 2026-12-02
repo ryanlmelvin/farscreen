@@ -1,3 +1,6 @@
+// Farscreen — Copyright (C) 2026 Ryan L. Melvin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The RFB (VNC) protocol as macOS Screen Sharing speaks it.
 //!
 //! This crate has no platform code and does no drawing: it reads and writes the
